@@ -700,7 +700,7 @@ dependencies = [
 
 [[package]]
 name = "kodestats"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aho-corasick",
  "arbitrary",
@@ -717,8 +717,8 @@ dependencies = [
  "ignore",
  "json5",
  "log",
+ "memchr",
  "num-format",
- "once_cell",
  "parking_lot",
  "proptest",
  "rayon",

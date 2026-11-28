@@ -1,11 +1,11 @@
-# Contributing to Tokei
+# Contributing to kodestats
 
 - [Language Addition](#language-addition)
 - [Bug Reports](#bug-reports)
 
 # Language Addition
 
-Currently, Tokei generates languages from the [`languages.json`](languages.json)
+Currently, kodestats generates languages from the [`languages.json`](languages.json)
 file. JSON was chosen to make it easy to add new languages and change code
 structure without changing large data structures. Here, we will go over the
 properties of a language in `languages.json` through examples.
@@ -70,7 +70,7 @@ let x = /* There is a reason
 
 The `verbatim_quotes` property expects an array of strings, as some languages
 have multiple syntaxes for defining verbatim strings. A verbatim string
-in the context of Tokei is a string literal that can have unescaped `"`s. For example [`CSharp`](https://docs.microsoft.com/en-us/dotnet/csharp/programming-guide/strings/#regular-and-verbatim-string-literals)
+in the context of kodestats is a string literal that can have unescaped `"`s. For example [`CSharp`](https://docs.microsoft.com/en-us/dotnet/csharp/programming-guide/strings/#regular-and-verbatim-string-literals)
 
 ```json
 "CSharp": {

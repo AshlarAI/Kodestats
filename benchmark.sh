@@ -9,12 +9,12 @@ if [ "$1" = "--full" ]; then
     FULL=false
 fi
 
-echo 'Tokei Benchmarking Tool'
+echo 'kodestats Benchmarking Tool'
 
 if [ $FULL = true ]; then
-    REQUIRED='cloc, tokei, loc, hyperfine, and scc'
+    REQUIRED='cloc, kodestats, loc, hyperfine, and scc'
 else
-    REQUIRED='tokei, and hyperfine'
+    REQUIRED='kodestats, and hyperfine'
 fi
 
 echo "The use of this tool requires $REQUIRED to be installed and available in your PATH variable."
@@ -28,7 +28,7 @@ else
 fi
 
 hyperfine --version
-echo "old tokei: $(tokei --version)"
+echo "old kodestats: $(kodestats --version)"
 
 if [ $FULL = true ]; then
     scc --version
@@ -39,11 +39,11 @@ fi
 cargo build --release
 
 if [ $FULL = true ]; then
-    hyperfine -w 10 --export-csv './results.csv' "target/release/tokei $input" \
-                "tokei $input" \
+    hyperfine -w 10 --export-csv './results.csv' "target/release/kodestats $input" \
+                "kodestats $input" \
                 "scc $input" \
                 "loc $input" # \ "cloc $input"
 else
-    hyperfine -w 5 "target/release/tokei $input" \
-                "tokei $input"
+    hyperfine -w 5 "target/release/kodestats $input" \
+                "kodestats $input"
 fi

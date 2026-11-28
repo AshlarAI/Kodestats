@@ -87,22 +87,10 @@ impl SliceExt for [u8] {
     }
 
     fn contains_slice(&self, needle: &Self) -> bool {
-        let self_length = self.len();
-        let needle_length = needle.len();
-
-        if needle_length == 0 || needle_length > self_length {
+        if needle.is_empty() || needle.len() > self.len() {
             return false;
-        } else if needle_length == self_length {
-            return self == needle;
         }
-
-        for window in self.windows(needle_length) {
-            if needle == window {
-                return true;
-            }
-        }
-
-        false
+        memchr::memmem::find(self, needle).is_some()
     }
 }
 

@@ -1,10 +1,9 @@
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use aho_corasick::AhoCorasick;
 use dashmap::DashMap;
 use grep_searcher::LineStep;
 use log::Level::Trace;
-use once_cell::sync::Lazy;
 
 use super::embedding::{
     RegexCache, RegexFamily, ENDING_LF_BLOCK_REGEX, ENDING_MARKDOWN_REGEX, END_SCRIPT, END_STYLE,
@@ -84,7 +83,8 @@ pub(crate) struct SharedMatchers {
 
 impl SharedMatchers {
     pub fn new(language: LanguageType) -> Arc<Self> {
-        static MATCHERS: Lazy<DashMap<LanguageType, Arc<SharedMatchers>>> = Lazy::new(DashMap::new);
+        static MATCHERS: LazyLock<DashMap<LanguageType, Arc<SharedMatchers>>> =
+            LazyLock::new(DashMap::new);
 
         MATCHERS
             .entry(language)
@@ -286,11 +286,11 @@ impl SyntaxCounter {
     /// - Yes/No: Counted as Comment
     ///
     /// 1. Check if we're in string mode
-    ///  1. Check if string literal is a doc string and whether tokei has
+    ///  1. Check if string literal is a doc string and whether kodestats has
     ///     been configured to treat them as comments.
     ///     - Yes: When the line starts with the doc string or when we are
     ///            continuing from a previous line.
-    ///  - No: The string is a normal string literal or tokei isn't
+    ///  - No: The string is a normal string literal or kodestats isn't
     ///        configured to count them as comments.
     /// 2. If we're not in string mode, check if we left it this on this line.
     ///    - Yes: When we found a doc quote and we started in comments.

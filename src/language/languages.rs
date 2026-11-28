@@ -14,9 +14,7 @@ use crate::{
 };
 
 /// A newtype representing a list of languages counted in the provided
-/// directory.
-/// ([_List of
-/// Languages_](https://github.com/XAMPPRocky/tokei#supported-languages))
+/// directory. See [`LanguageType`] for supported languages.
 #[derive(Debug, Default, PartialEq)]
 pub struct Languages {
     inner: BTreeMap<LanguageType, Language>,
@@ -86,6 +84,35 @@ impl Languages {
         self.inner.par_iter_mut().for_each(|(_, l)| l.total());
     }
 
+    /// Populates the `Languages` struct using Git file discovery (`--tracked-only`
+    /// or `--changed`). Returns an explicit error if `git` is unavailable, a path
+    /// is outside a Git repository, or a target revision is invalid.
+    pub fn get_git_statistics<A: AsRef<Path>>(
+        &mut self,
+        paths: &[A],
+        ignored: &[&str],
+        config: &Config,
+        tracked_only: bool,
+        changed: Option<Option<&str>>,
+    ) -> Result<(), String> {
+        let scope = match changed {
+            Some(reference) => utils::git::GitScope::Changed {
+                reference: reference.map(str::to_string),
+                tracked_only,
+            },
+            None if tracked_only => utils::git::GitScope::TrackedOnly,
+            None => {
+                self.get_statistics(paths, ignored, config);
+                return Ok(());
+            }
+        };
+
+        let files = utils::git::collect_git_files(paths, ignored, config, &scope)?;
+        utils::fs::parse_file_list(&files, &mut self.inner, config);
+        self.inner.par_iter_mut().for_each(|(_, l)| l.total());
+        Ok(())
+    }
+
     /// Constructs a new, Languages struct. Languages is always empty and does
     /// not allocate.
     ///
@@ -108,7 +135,10 @@ impl Languages {
             total.blanks += language.blanks;
             total.code += language.code;
             total.inaccurate |= language.inaccurate;
-            total.children.insert(*ty, language.reports.clone());
+            total.file_count += l.file_count();
+            if !l.reports.is_empty() {
+                total.children.insert(*ty, language.reports.clone());
+            }
         }
         total
     }

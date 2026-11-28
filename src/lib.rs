@@ -1,9 +1,9 @@
-//! # Tokei: Count your code quickly.
+//! # kodestats: Count your code quickly.
 //!
 //! A simple, efficient library for counting code in directories. This
 //! functionality is also provided as a
-//! [CLI utility](//github.com/XAMPPRocky/tokei). Tokei uses a small state
-//! machine rather than regular expressions found in other code counters. Tokei
+//! [CLI utility](https://github.com/ashlarai/kodestats). kodestats uses a small state
+//! machine rather than regular expressions found in other code counters. kodestats
 //! can accurately count a lot more edge cases such as nested comments, or
 //! comment syntax inside string literals.
 //!

@@ -1,7 +1,9 @@
 use std::{
     borrow::Cow,
+    collections::BTreeMap,
     fmt,
     io::{self, Write},
+    path::{Component, Path},
     process,
     str::FromStr,
 };
@@ -119,6 +121,97 @@ impl NumberFormatStyle {
     }
 }
 
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct DirStats {
+    pub directory: String,
+    pub files: usize,
+    pub lines: usize,
+    pub code: usize,
+    pub comments: usize,
+    pub blanks: usize,
+}
+
+fn clean_path(path: &Path) -> Cow<'_, str> {
+    path.strip_prefix(".").unwrap_or(path).to_string_lossy()
+}
+
+fn dir_key(path: &Path, base_strip: Option<&Path>, depth: usize) -> String {
+    let rel = base_strip
+        .and_then(|base| path.strip_prefix(base).ok())
+        .unwrap_or_else(|| path.strip_prefix(".").unwrap_or(path));
+    let Some(parent) = rel.parent() else {
+        return ".".to_string();
+    };
+    let parts: Vec<String> = parent
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .take(depth)
+        .collect();
+    if parts.is_empty() {
+        ".".to_string()
+    } else {
+        parts.join("/")
+    }
+}
+
+pub fn aggregate_by_dir(
+    languages: &Languages,
+    inputs: &[&str],
+    depth: usize,
+    sort_category: Option<Sort>,
+    reverse: bool,
+) -> Vec<DirStats> {
+    let base_strip = if inputs.len() == 1 && Path::new(inputs[0]).is_dir() {
+        Some(Path::new(inputs[0]))
+    } else {
+        None
+    };
+
+    let mut map: BTreeMap<String, (usize, usize, usize, usize)> = BTreeMap::new();
+    for (_, lang) in languages {
+        for report in &lang.reports {
+            let key = dir_key(&report.name, base_strip, depth);
+            let summary = report.stats.summarise();
+            let entry = map.entry(key).or_insert((0, 0, 0, 0));
+            entry.0 += 1;
+            entry.1 += summary.blanks;
+            entry.2 += summary.code;
+            entry.3 += summary.comments;
+        }
+    }
+
+    let mut dirs: Vec<DirStats> = map
+        .into_iter()
+        .map(|(directory, (files, blanks, code, comments))| DirStats {
+            directory,
+            files,
+            lines: blanks + code + comments,
+            code,
+            comments,
+            blanks,
+        })
+        .collect();
+
+    if let Some(cat) = sort_category {
+        match cat {
+            Sort::Files => dirs.sort_by(|a, b| b.files.cmp(&a.files)),
+            Sort::Lines => dirs.sort_by(|a, b| b.lines.cmp(&a.lines)),
+            Sort::Code => dirs.sort_by(|a, b| b.code.cmp(&a.code)),
+            Sort::Comments => dirs.sort_by(|a, b| b.comments.cmp(&a.comments)),
+            Sort::Blanks => dirs.sort_by(|a, b| b.blanks.cmp(&a.blanks)),
+        }
+    }
+
+    if reverse {
+        dirs.reverse();
+    }
+
+    dirs
+}
+
 pub struct Printer<W> {
     writer: W,
     columns: usize,
@@ -162,13 +255,17 @@ impl<W> Printer<W> {
 
 impl<W: Write> Printer<W> {
     pub fn print_header(&mut self) -> io::Result<()> {
+        self.print_header_with_label("Language")
+    }
+
+    pub fn print_header_with_label(&mut self, label: &str) -> io::Result<()> {
         self.print_row()?;
 
         let files_column_width: usize = FILES_COLUMN_WIDTH + 6;
         writeln!(
             self.writer,
             " {:<7$} {:>files_column_width$} {:>LINES_COLUMN_WIDTH$} {:>CODE_COLUMN_WIDTH$} {:>COMMENTS_COLUMN_WIDTH$} {:>BLANKS_COLUMN_WIDTH$} {:>PERCENT_COLUMN_WIDTH$}",
-            "Language".bold().blue(),
+            label.bold().blue(),
             "Files".bold().blue(),
             "Lines".bold().blue(),
             "Code".bold().blue(),
@@ -178,6 +275,26 @@ impl<W: Write> Printer<W> {
             self.columns - NO_LANG_HEADER_ROW_LEN
         )?;
         self.print_row()
+    }
+
+    pub fn print_dirs(&mut self, dirs: &[DirStats], languages: &Languages) -> io::Result<()> {
+        self.print_header_with_label("Directory")?;
+        for dir in dirs {
+            self.print_language_name(false, &dir.directory, None)?;
+            write!(self.writer, " ")?;
+            let pct = self.format_pct(dir.code);
+            writeln!(
+                self.writer,
+                "{:>FILES_COLUMN_WIDTH$} {:>LINES_COLUMN_WIDTH$} {:>CODE_COLUMN_WIDTH$} {:>COMMENTS_COLUMN_WIDTH$} {:>BLANKS_COLUMN_WIDTH$} {}",
+                dir.files.to_formatted_string(&self.number_format),
+                dir.lines.to_formatted_string(&self.number_format),
+                dir.code.to_formatted_string(&self.number_format),
+                dir.comments.to_formatted_string(&self.number_format),
+                dir.blanks.to_formatted_string(&self.number_format),
+                pct,
+            )?;
+        }
+        self.print_total(languages)
     }
 
     pub fn print_inaccuracy_warning(&mut self) -> io::Result<()> {
@@ -199,8 +316,7 @@ impl<W: Write> Printer<W> {
             self.writer,
             "{:>FILES_COLUMN_WIDTH$} {:>LINES_COLUMN_WIDTH$} {:>CODE_COLUMN_WIDTH$} {:>COMMENTS_COLUMN_WIDTH$} {:>BLANKS_COLUMN_WIDTH$} {}",
             language
-                .reports
-                .len()
+                .file_count()
                 .to_formatted_string(&self.number_format),
             language.lines().to_formatted_string(&self.number_format),
             language.code.to_formatted_string(&self.number_format),
@@ -221,10 +337,7 @@ impl<W: Write> Printer<W> {
             self.writer,
             "{:>FILES_COLUMN_WIDTH$} {:>LINES_COLUMN_WIDTH$} {:>CODE_COLUMN_WIDTH$} {:>COMMENTS_COLUMN_WIDTH$} {:>BLANKS_COLUMN_WIDTH$} {}",
             language
-                .children
-                .values()
-                .map(Vec::len)
-                .sum::<usize>()
+                .file_count()
                 .to_formatted_string(&self.number_format)
                 .blue(),
             language
@@ -280,48 +393,33 @@ impl<W: Write> Printer<W> {
         Ok(())
     }
 
-    fn print_code_stats(
+    fn print_child_totals_row(
         &mut self,
         language_type: LanguageType,
-        stats: &[CodeStats],
+        files: usize,
+        stats: &CodeStats,
     ) -> io::Result<()> {
         self.print_language_name(false, &language_type.to_string(), Some(" |-"))?;
-        let mut code = 0;
-        let mut comments = 0;
-        let mut blanks = 0;
-
-        for stats in stats.iter().map(CodeStats::summarise) {
-            code += stats.code;
-            comments += stats.comments;
-            blanks += stats.blanks;
-        }
-
-        if stats.is_empty() {
+        if files == 0 {
             Ok(())
         } else {
-            let pct = self.format_pct(code);
+            let pct = self.format_pct(stats.code);
             writeln!(
                 self.writer,
                 " {:>FILES_COLUMN_WIDTH$} {:>LINES_COLUMN_WIDTH$} {:>CODE_COLUMN_WIDTH$} {:>COMMENTS_COLUMN_WIDTH$} {:>BLANKS_COLUMN_WIDTH$} {}",
-                stats.len().to_formatted_string(&self.number_format),
-                (code + comments + blanks).to_formatted_string(&self.number_format),
-                code.to_formatted_string(&self.number_format),
-                comments.to_formatted_string(&self.number_format),
-                blanks.to_formatted_string(&self.number_format),
+                files.to_formatted_string(&self.number_format),
+                stats.lines().to_formatted_string(&self.number_format),
+                stats.code.to_formatted_string(&self.number_format),
+                stats.comments.to_formatted_string(&self.number_format),
+                stats.blanks.to_formatted_string(&self.number_format),
                 pct,
             )
         }
     }
 
     fn print_language_total(&mut self, parent: &Language) -> io::Result<()> {
-        for (language, reports) in &parent.children {
-            self.print_code_stats(
-                *language,
-                &reports
-                    .iter()
-                    .map(|r| r.stats.summarise())
-                    .collect::<Vec<_>>(),
-            )?;
+        for (language, files, stats) in parent.child_totals() {
+            self.print_child_totals_row(language, files, &stats)?;
         }
         let mut subtotal = Report::new("(Total)".into());
         let summary = parent.summarise();
@@ -344,12 +442,12 @@ impl<W: Write> Printer<W> {
     {
         let (a, b): (Vec<_>, Vec<_>) = languages
             .filter(|(_, v)| !v.is_empty())
-            .partition(|(_, l)| compact || l.children.is_empty());
+            .partition(|(_, l)| compact || !l.has_children());
         let mut first = true;
 
         for languages in &[&a, &b] {
             for &(name, language) in *languages {
-                let has_children = !(compact || language.children.is_empty());
+                let has_children = !(compact || !language.has_children());
                 if first {
                     first = false;
                 } else if has_children || self.list_files {
@@ -558,7 +656,7 @@ impl<W: Write> Printer<W> {
 
         let max_len = self.path_length + 2;
         for (lang_type, report) in top_reports {
-            let label = format!("{} ({})", report.name.to_string_lossy(), lang_type.name());
+            let label = format!("{} ({})", clean_path(&report.name), lang_type.name());
             let formatted_name: Cow<'_, str> = if label.len() <= max_len {
                 Cow::Borrowed(&label)
             } else {

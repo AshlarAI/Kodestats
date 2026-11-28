@@ -3,15 +3,15 @@ extern crate kodestats;
 extern crate regex;
 
 use std::fs;
+use std::sync::LazyLock;
 
 use kodestats::{Config, Languages};
-use once_cell::sync::Lazy;
 use regex::Regex;
 
-static LINES: Lazy<Regex> = Lazy::new(|| Regex::new(r"\d+ lines").unwrap());
-static CODE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\d+ code").unwrap());
-static COMMENTS: Lazy<Regex> = Lazy::new(|| Regex::new(r"\d+ comments").unwrap());
-static BLANKS: Lazy<Regex> = Lazy::new(|| Regex::new(r"\d+ blanks").unwrap());
+static LINES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+ lines").unwrap());
+static CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+ code").unwrap());
+static COMMENTS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+ comments").unwrap());
+static BLANKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+ blanks").unwrap());
 
 macro_rules! get_digit {
     ($regex:expr, $text:expr) => {{

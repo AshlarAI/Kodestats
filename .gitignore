@@ -28,7 +28,7 @@ target/
 
 # settings
 .settings
-.tokeirc
+.kodestatsrc
 
 # benchmark
 results.csv

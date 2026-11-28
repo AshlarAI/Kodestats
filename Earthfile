@@ -14,12 +14,12 @@ build:
     COPY . /src
     WORKDIR /src
     RUN cargo build --release
-    SAVE ARTIFACT /src/target/release/tokei AS LOCAL ./tokei
+    SAVE ARTIFACT /src/target/release/kodestats AS LOCAL ./kodestats
 
 docker:
-    COPY +build/tokei /usr/local/bin/
+    COPY +build/kodestats /usr/local/bin/
     WORKDIR /src
-    ENTRYPOINT [ "tokei" ]
+    ENTRYPOINT [ "kodestats" ]
     CMD [ "--help" ]
-    ARG image_name=tokei:latest
+    ARG image_name=kodestats:latest
     SAVE IMAGE --push $image_name

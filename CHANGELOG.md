@@ -6,6 +6,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0](https://github.com/ashlarai/kodestats/compare/v0.1.0...v0.2.0) - 2026/11/28
+
+### Added
+
+- Add `AGENTS.md` project instructions and bump MSRV to Rust 1.80.
+- Add directory grouping via `-d` / `--dirs [DEPTH]` (default `1`) across terminal, JSON, CSV, and Markdown outputs.
+- Add `--total-only` flag to print only the total code line count.
+- Add Git-aware filtering via `--tracked-only` and `--changed[=<REF>]` with explicit errors outside a Git repository or on unknown revisions.
+- Add `--code-only` and `--no-tests` filtering presets (also configurable via `kodestats.toml` / `.kodestatsrc`).
+- Default `--top` to `10` when no count is specified and strip leading `./` from displayed paths.
+
+### Changed
+
+- Remove legacy `tokei` names, config filenames (`.tokeignore`, `tokei.toml`, `.tokeirc`, `tokei.example.toml`), and CLI/CI references in favor of `kodestats` (`.kodestatsignore`, `kodestats.toml`, `.kodestatsrc`, `kodestats.example.toml`).
+- Replace `once_cell` with `std::sync::LazyLock` and move `arbitrary` behind an optional `fuzz` feature.
+
+### Performance
+
+- Reuse per-thread read buffers when scanning files instead of allocating a fresh `Vec<u8>` per file.
+- Skip storing per-file `Report` and `PathBuf` allocations in summary-only CLI runs.
+- Use `memchr::memrchr` and `memchr::memmem` for faster slice and line-boundary scanning.
+
+## [0.1.0](https://github.com/ashlarai/kodestats/releases/tag/v0.1.0) - 2026/11/11
+
+### Added
+
+- Initial `kodestats` release with parallel per-thread scanning, `%` code share column, `--top <n>`, CSV and Markdown exports, `.gitattributes` linguist exclusions, and `--min-lines` / `--max-lines` filters.
+
 ## [15.0.0](https://github.com/XAMPPRocky/tokei/compare/v14.0.0...v15.0.0) - 2026-09-06
 
 ### Added

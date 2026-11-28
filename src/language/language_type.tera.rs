@@ -1,11 +1,9 @@
-use arbitrary::Arbitrary;
-
 /// Represents a individual programming language. Can be used to provide
 /// information about the language, such as multi line comments, single line
 /// comments, string literal syntax, whether a given language allows nesting
 /// comments.
-#[derive(Deserialize)]
-#[derive(Arbitrary, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Deserialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[cfg_attr(feature = "fuzz", derive(arbitrary::Arbitrary))]
 #[non_exhaustive]
 #[allow(clippy::upper_case_acronyms)]
 pub enum LanguageType {
@@ -235,7 +233,7 @@ impl LanguageType {
         }
     }
 
-    /// Returns the parts of syntax that determines whether tokei can skip large
+    /// Returns the parts of syntax that determines whether kodestats can skip large
     /// parts of analysis.
     pub fn important_syntax(self) -> &'static [&'static str] {
         match self {

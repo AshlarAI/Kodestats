@@ -7,7 +7,7 @@ on:
 
 name: Mean Bean Deploy
 env:
-  BIN: tokei
+  BIN: kodestats
 
 jobs:
   # This job downloads and stores `cross` as an artifact, so that it can be

@@ -1,9 +1,26 @@
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, error::Error, str::FromStr};
 
+use crate::cli_utils::DirStats;
 use kodestats::{Language, LanguageType, Languages};
 
 type LanguageMap = BTreeMap<LanguageType, Language>;
+
+#[derive(Serialize, Debug)]
+struct DirTotals {
+    files: usize,
+    lines: usize,
+    code: usize,
+    comments: usize,
+    blanks: usize,
+}
+
+#[derive(Serialize, Debug)]
+struct DirOutput<'a> {
+    directories: &'a [DirStats],
+    #[serde(rename = "Total")]
+    totals: DirTotals,
+}
 
 #[derive(Deserialize, Serialize, Debug)]
 struct Output {
@@ -97,6 +114,37 @@ macro_rules! supported_formats {
                 None
             }
 
+            pub fn print_dirs(&self, dirs: &[DirStats], languages: &Languages) -> Result<String, Box<dyn Error>> {
+                match *self {
+                    Format::Csv => return Ok(print_dirs_csv(dirs, languages)),
+                    Format::Markdown => return Ok(print_dirs_markdown(dirs, languages)),
+                    _ => {}
+                }
+
+                let total = languages.total();
+                let output = DirOutput {
+                    directories: dirs,
+                    totals: DirTotals {
+                        files: total.file_count(),
+                        lines: total.lines(),
+                        code: total.code,
+                        comments: total.comments,
+                        blanks: total.blanks,
+                    },
+                };
+
+                match *self {
+                    Format::Json => Ok(serde_json::to_string(&output)?),
+                    Format::Csv | Format::Markdown => unreachable!(),
+                    $(
+                        #[cfg(feature = $feature)] Format::$variant => {
+                            let print = &{ $print_kode };
+                            Ok(print(&output)?)
+                        }
+                    ),+
+                }
+            }
+
             pub fn print(&self, languages: &Languages) -> Result<String, Box<dyn Error>> {
                 match *self {
                     Format::Csv => return Ok(print_csv(languages)),
@@ -137,15 +185,15 @@ macro_rules! supported_formats {
 
                             #[cfg(not(feature = $feature))]
                             return Err(format!(
-"This version of tokei was compiled without \
+"This version of kodestats was compiled without \
 any '{format}' serialization support, to enable serialization, \
-reinstall tokei with the features flag.
+reinstall kodestats with the features flag.
 
-    cargo install tokei --features {feature}
+    cargo install kodestats --features {feature}
 
 If you want to enable all supported serialization formats, you can use the 'all' feature.
 
-    cargo install tokei --features all\n",
+    cargo install kodestats --features all\n",
                                 format = stringify!($name),
                                 feature = $feature)
                             );
@@ -221,7 +269,7 @@ fn print_csv(languages: &Languages) -> String {
     use std::fmt::Write;
     let total = languages.total();
     let total_code = total.code;
-    let total_files: usize = total.children.values().map(Vec::len).sum();
+    let total_files = total.file_count();
     let pct = |code: usize| {
         if total_code == 0 {
             0.0
@@ -242,7 +290,7 @@ fn print_csv(languages: &Languages) -> String {
         let _ = writeln!(
             out,
             "{},{},{},{},{},{:.1}",
-            lang.reports.len(),
+            lang.file_count(),
             summary.lines(),
             summary.code,
             summary.comments,
@@ -267,7 +315,7 @@ fn print_markdown(languages: &Languages) -> String {
     use std::fmt::Write;
     let total = languages.total();
     let total_code = total.code;
-    let total_files: usize = total.children.values().map(Vec::len).sum();
+    let total_files = total.file_count();
     let pct = |code: usize| {
         if total_code == 0 {
             0.0
@@ -286,7 +334,7 @@ fn print_markdown(languages: &Languages) -> String {
             out,
             "| {} | {} | {} | {} | {} | {} | {:.1}% |",
             lang_type.name(),
-            lang.reports.len(),
+            lang.file_count(),
             summary.lines(),
             summary.code,
             summary.comments,
@@ -298,6 +346,91 @@ fn print_markdown(languages: &Languages) -> String {
         out,
         "| **Total** | **{}** | **{}** | **{}** | **{}** | **{}** | **{:.1}%** |",
         total_files,
+        total.lines(),
+        total.code,
+        total.comments,
+        total.blanks,
+        if total_code == 0 { 0.0 } else { 100.0 },
+    );
+    out
+}
+
+fn print_dirs_csv(dirs: &[DirStats], languages: &Languages) -> String {
+    use std::fmt::Write;
+    let total = languages.total();
+    let total_code = total.code;
+    let pct = |code: usize| {
+        if total_code == 0 {
+            0.0
+        } else {
+            (code as f64 / total_code as f64) * 100.0
+        }
+    };
+
+    let mut out = String::from("directory,files,lines,code,comments,blanks,percentage\n");
+    for d in dirs {
+        if d.directory.contains(',') || d.directory.contains('"') {
+            let _ = write!(out, "\"{}\",", d.directory.replace('"', "\"\""));
+        } else {
+            let _ = write!(out, "{},", d.directory);
+        }
+        let _ = writeln!(
+            out,
+            "{},{},{},{},{},{:.1}",
+            d.files,
+            d.lines,
+            d.code,
+            d.comments,
+            d.blanks,
+            pct(d.code),
+        );
+    }
+    let _ = writeln!(
+        out,
+        "Total,{},{},{},{},{},{:.1}",
+        total.file_count(),
+        total.lines(),
+        total.code,
+        total.comments,
+        total.blanks,
+        if total_code == 0 { 0.0 } else { 100.0 },
+    );
+    out
+}
+
+fn print_dirs_markdown(dirs: &[DirStats], languages: &Languages) -> String {
+    use std::fmt::Write;
+    let total = languages.total();
+    let total_code = total.code;
+    let pct = |code: usize| {
+        if total_code == 0 {
+            0.0
+        } else {
+            (code as f64 / total_code as f64) * 100.0
+        }
+    };
+
+    let mut out = String::from(
+        "| Directory | Files | Lines | Code | Comments | Blanks | % |\n\
+         | :--- | ---: | ---: | ---: | ---: | ---: | ---: |\n",
+    );
+    for d in dirs {
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} | {} | {} | {} | {:.1}% |",
+            d.directory,
+            d.files,
+            d.lines,
+            d.code,
+            d.comments,
+            d.blanks,
+            pct(d.code),
+        );
+    }
+    let _ = writeln!(
+        out,
+        "| **Total** | **{}** | **{}** | **{}** | **{}** | **{}** | **{:.1}%** |",
+        total.file_count(),
         total.lines(),
         total.code,
         total.comments,

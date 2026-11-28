@@ -12,12 +12,12 @@ use kodestats::{Config, Languages, Sort};
 
 use crate::{
     cli::Cli,
-    cli_utils::Printer,
+    cli_utils::{aggregate_by_dir, Printer},
     consts::{
         BLANKS_COLUMN_WIDTH, CODE_COLUMN_WIDTH, COMMENTS_COLUMN_WIDTH, FALLBACK_ROW_LEN,
         LANGUAGE_COLUMN_WIDTH, LINES_COLUMN_WIDTH, PATH_COLUMN_WIDTH,
     },
-    input::add_input,
+    input::{add_input, Format},
 };
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -27,7 +27,19 @@ fn main() -> Result<(), Box<dyn Error>> {
         Cli::print_supported_languages()?;
         process::exit(0);
     }
-    let config = cli.override_config(Config::from_config_files());
+    let mut config = cli.override_config(Config::from_config_files());
+    let needs_reports = cli.files
+        || cli.top.is_some()
+        || cli.dirs.is_some()
+        || config.for_each_fn.is_some()
+        || matches!(
+            cli.output,
+            Some(ref fmt) if !matches!(fmt, Format::Csv | Format::Markdown)
+        );
+    if !needs_reports {
+        config.summary_only = Some(true);
+    }
+
     let mut languages = Languages::new();
 
     if let Some(input) = cli.file_input() {
@@ -50,7 +62,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .columns
         .or(config.columns)
         .or_else(|| {
-            if cli.files || cli.top.is_some() {
+            if cli.files || cli.top.is_some() || cli.dirs.is_some() {
                 term_size::dimensions().map(|(w, _)| w)
             } else {
                 None
@@ -75,9 +87,66 @@ fn main() -> Result<(), Box<dyn Error>> {
         );
     }
 
-    languages.get_statistics(&input, &cli.ignored_directories(), &config);
+    if cli.tracked_only || cli.changed.is_some() {
+        let changed_ref = cli.changed.as_ref().map(|opt| opt.as_deref());
+        if let Err(err) = languages.get_git_statistics(
+            &input,
+            &cli.ignored_directories(),
+            &config,
+            cli.tracked_only,
+            changed_ref,
+        ) {
+            eprintln!("Error: {}", err);
+            process::exit(1);
+        }
+    } else {
+        languages.get_statistics(&input, &cli.ignored_directories(), &config);
+    }
+
     if config.for_each_fn.is_some() {
         process::exit(0);
+    }
+
+    if cli.total_only {
+        println!("{}", languages.total().code);
+        process::exit(0);
+    }
+
+    let sort_category = cli.sort.or(config.sort);
+
+    if let Some(depth) = cli.dirs {
+        let dirs = aggregate_by_dir(&languages, &input, depth, sort_category, cli.sort_reverse);
+
+        if let Some(format) = cli.output {
+            print!("{}", format.print_dirs(&dirs, &languages).unwrap());
+            process::exit(0);
+        }
+
+        let total_code = languages.total().code;
+        let mut printer = Printer::new(
+            columns,
+            cli.files,
+            io::BufWriter::new(io::stdout()),
+            cli.number_format,
+            total_code,
+        );
+
+        if languages.iter().any(|(_, lang)| lang.inaccurate) {
+            printer.print_inaccuracy_warning()?;
+        }
+
+        printer.print_dirs(&dirs, &languages)?;
+
+        if let Some(top_n) = cli.top {
+            printer.print_top(
+                &languages,
+                top_n,
+                sort_category.unwrap_or(Sort::Code),
+                cli.sort_reverse,
+            )?;
+        }
+
+        return Ok(());
     }
 
     if let Some(format) = cli.output {
@@ -101,7 +170,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     printer.print_header()?;
 
     let mut is_sorted = false;
-    let sort_category = cli.sort.or(config.sort);
     if let Some(sort_category) = sort_category {
         for (_, ref mut language) in &mut languages {
             language.sort_by(sort_category);

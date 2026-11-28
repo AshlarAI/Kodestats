@@ -39,9 +39,15 @@ pub struct Cli {
     matches: ArgMatches,
     pub columns: Option<usize>,
     pub files: bool,
+    pub dirs: Option<usize>,
     pub top: Option<usize>,
+    pub total_only: bool,
     pub min_lines: Option<usize>,
     pub max_lines: Option<usize>,
+    pub code_only: bool,
+    pub no_tests: bool,
+    pub tracked_only: bool,
+    pub changed: Option<Option<String>>,
     pub hidden: bool,
     pub no_ignore: bool,
     pub no_ignore_parent: bool,
@@ -90,10 +96,61 @@ impl Cli {
                     .help("Will print out statistics on individual files."),
             )
             .arg(
+                Arg::new("dirs")
+                    .long("dirs")
+                    .short('d')
+                    .num_args(0..=1)
+                    .default_missing_value("1")
+                    .value_parser(value_parser!(usize))
+                    .conflicts_with_all(["files", "streaming", "file_input"])
+                    .help("Group statistics by directory up to the given depth (default: 1)."),
+            )
+            .arg(
                 Arg::new("top")
                     .long("top")
+                    .num_args(0..=1)
+                    .default_missing_value("10")
                     .value_parser(value_parser!(usize))
-                    .help("Print the top N largest files."),
+                    .help("Print the top N largest files (default: 10)."),
+            )
+            .arg(
+                Arg::new("total_only")
+                    .long("total-only")
+                    .action(ArgAction::SetTrue)
+                    .conflicts_with_all(["output", "files", "dirs", "top", "streaming"])
+                    .help("Print only the total number of code lines."),
+            )
+            .arg(
+                Arg::new("code_only")
+                    .long("code-only")
+                    .action(ArgAction::SetTrue)
+                    .help("Exclude non-code files such as documentation, data, and config formats."),
+            )
+            .arg(
+                Arg::new("no_tests")
+                    .long("no-tests")
+                    .action(ArgAction::SetTrue)
+                    .help("Exclude common test directories and test files."),
+            )
+            .arg(
+                Arg::new("tracked_only")
+                    .long("tracked-only")
+                    .action(ArgAction::SetTrue)
+                    .conflicts_with("file_input")
+                    .help("Count only files tracked by Git (fails outside a Git repository)."),
+            )
+            .arg(
+                Arg::new("changed")
+                    .long("changed")
+                    .num_args(0..=1)
+                    .require_equals(true)
+                    .default_missing_value("")
+                    .value_name("REF")
+                    .conflicts_with("file_input")
+                    .help(
+                        "Count only files changed in Git (--changed for working tree, or \
+                        --changed=<REF> against a revision). Fails outside a Git repository.",
+                    ),
             )
             .arg(
                 Arg::new("min_lines")
@@ -112,7 +169,7 @@ impl Cli {
                     .long("input")
                     .short('i')
                     .help(
-                        "Gives statistics from a previous tokei run. Can be given a file path, \
+                        "Gives statistics from a previous kodestats run. Can be given a file path, \
                         or \"stdin\" to read from stdin.",
                     ),
             )
@@ -159,7 +216,7 @@ impl Cli {
                 .action(ArgAction::SetTrue)
                 .help(
                     "\
-                        Don't respect .ignore and .tokeignore files, including those in \
+                        Don't respect .ignore and .kodestatsignore files, including those in \
                         parent directories.\
                     ",
                 ))
@@ -178,7 +235,7 @@ impl Cli {
                     .short('o')
                     .value_parser(Format::from_str)
                     .help(
-                        "Outputs Tokei in a specific format. Compile with additional features for \
+                        "Outputs kodestats in a specific format. Compile with additional features for \
                         more format support.",
                     ),
             )
@@ -255,9 +312,25 @@ impl Cli {
 
         let columns = matches.get_one::<usize>("columns").cloned();
         let files = matches.get_flag("files");
+        let dirs = matches.get_one::<usize>("dirs").cloned();
+        if dirs == Some(0) {
+            eprintln!("Error: --dirs depth must be at least 1.");
+            process::exit(1);
+        }
         let top = matches.get_one::<usize>("top").cloned();
+        let total_only = matches.get_flag("total_only");
         let min_lines = matches.get_one::<usize>("min_lines").cloned();
         let max_lines = matches.get_one::<usize>("max_lines").cloned();
+        let code_only = matches.get_flag("code_only");
+        let no_tests = matches.get_flag("no_tests");
+        let tracked_only = matches.get_flag("tracked_only");
+        let changed = matches.get_one::<String>("changed").map(|s| {
+            if s.is_empty() {
+                None
+            } else {
+                Some(s.clone())
+            }
+        });
         let hidden = matches.get_flag("hidden");
         let no_ignore = matches.get_flag("no_ignore");
         let no_ignore_parent = matches.get_flag("no_ignore_parent");
@@ -306,9 +379,15 @@ impl Cli {
             matches,
             columns,
             files,
+            dirs,
             top,
+            total_only,
             min_lines,
             max_lines,
+            code_only,
+            no_tests,
+            tracked_only,
+            changed,
             hidden,
             no_ignore,
             no_ignore_parent,
@@ -408,7 +487,7 @@ impl Cli {
         Ok(())
     }
 
-    /// Overrides the shared options (See `tokei::Config` for option
+    /// Overrides the shared options (See `kodestats::Config` for option
     /// descriptions) between the CLI and the config files. CLI flags have
     /// higher precedence than options present in config files.
     ///
@@ -471,6 +550,16 @@ impl Cli {
         config.types = self.types.take().or(config.types);
         config.min_lines = self.min_lines.or(config.min_lines);
         config.max_lines = self.max_lines.or(config.max_lines);
+        config.code_only = if self.code_only {
+            Some(true)
+        } else {
+            config.code_only
+        };
+        config.no_tests = if self.no_tests {
+            Some(true)
+        } else {
+            config.no_tests
+        };
 
         config
     }
@@ -482,17 +571,17 @@ impl Cli {
         if !not_supported.is_empty() {
             eprintln!(
                 "
-This version of tokei was compiled without serialization support for the following formats:
+This version of kodestats was compiled without serialization support for the following formats:
 
     {not_supported}
 
 You may want to install any comma separated combination of {all:?}:
 
-    cargo install tokei --features {all:?}
+    cargo install kodestats --features {all:?}
 
 Or use the 'all' feature:
 
-    cargo install tokei --features all
+    cargo install kodestats --features all
     \n",
                 not_supported = not_supported.join(", "),
                 // no space after comma to ease copypaste

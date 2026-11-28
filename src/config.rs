@@ -32,7 +32,7 @@ pub struct Config {
     /// Don't respect ignore files (.gitignore, .ignore, etc.) in parent directories.
     /// *Default:* `false`.
     pub no_ignore_parent: Option<bool>,
-    /// Don't respect .ignore and .tokeignore files, including those in parent directories.
+    /// Don't respect .ignore and .kodestatsignore files, including those in parent directories.
     /// *Default:* `false`.
     pub no_ignore_dot: Option<bool>,
     /// Don't respect VCS ignore files (.gitignore, .hgignore, etc.), including those in
@@ -53,27 +53,32 @@ pub struct Config {
     pub min_lines: Option<usize>,
     /// Maximum number of lines a file can have to be counted. *Default:* `None`.
     pub max_lines: Option<usize>,
-    /// Whether to output only the paths for downstream batch processing
-    /// *Default:* false
+    /// Exclude non-code formats such as documentation, data, and config files. *Default:* `false`.
+    pub code_only: Option<bool>,
+    /// Exclude common test directories and test files. *Default:* `false`.
+    pub no_tests: Option<bool>,
+    /// Skip storing per-file reports when only language totals are needed. *Default:* `false`.
     #[serde(skip)]
+    pub summary_only: Option<bool>,
     /// Adds a closure for each function, e.g., print the result
+    #[serde(skip)]
     pub for_each_fn: Option<fn(LanguageType, Report)>,
 }
 
 impl Config {
-    /// Constructs a new `Config` from either `$base/tokei.toml` or
-    /// `$base/.tokeirc`. `tokei.toml` takes precedence over `.tokeirc`
+    /// Constructs a new `Config` from either `$base/kodestats.toml` or
+    /// `$base/.kodestatsrc`. `kodestats.toml` takes precedence over `.kodestatsrc`
     /// as the latter is a hidden file on Unix and not an idiomatic
     /// filename on Windows.
     fn get_config(base: PathBuf) -> Option<Self> {
-        fs::read_to_string(base.join("tokei.toml"))
+        fs::read_to_string(base.join("kodestats.toml"))
             .ok()
-            .or_else(|| fs::read_to_string(base.join(".tokeirc")).ok())
+            .or_else(|| fs::read_to_string(base.join(".kodestatsrc")).ok())
             .and_then(|s| toml::from_str(&s).ok())
     }
 
     /// Creates a `Config` from three configuration files if they are available.
-    /// Files can have two different names `tokei.toml` and `.tokeirc`.
+    /// Files can have two different names `kodestats.toml` and `.kodestatsrc`.
     /// Firstly it will attempt to find a config in the configuration directory
     /// (see below), secondly from the home directory, `$HOME/`,
     /// and thirdly from the current directory, `./`.
@@ -138,6 +143,13 @@ impl Config {
             max_lines: current_dir
                 .max_lines
                 .or(home_dir.max_lines.or(conf_dir.max_lines)),
+            code_only: current_dir
+                .code_only
+                .or(home_dir.code_only.or(conf_dir.code_only)),
+            no_tests: current_dir
+                .no_tests
+                .or(home_dir.no_tests.or(conf_dir.no_tests)),
+            summary_only: None,
             treat_doc_strings_as_comments: current_dir.treat_doc_strings_as_comments.or(home_dir
                 .treat_doc_strings_as_comments
                 .or(conf_dir.treat_doc_strings_as_comments)),
@@ -189,7 +201,7 @@ impl Config {
 #[derive(Debug, Default, Deserialize)]
 pub struct LanguageConfig {
     /// Additional extensions for a language. Any extensions that overlap with
-    /// already defined extensions from `tokei` will be ignored.
+    /// already defined extensions from `kodestats` will be ignored.
     pub extensions: Vec<String>,
 }
 
@@ -203,7 +215,7 @@ impl LanguageConfig {
 
     /// Accepts a `Vec<String>` representing additional extensions for a
     /// language. Any extensions that overlap with already defined extensions
-    /// from `tokei` will be ignored.
+    /// from `kodestats` will be ignored.
     pub fn extensions(&mut self, extensions: Vec<String>) {
         self.extensions = extensions;
     }

@@ -7,7 +7,20 @@ use std::{collections::BTreeMap, mem, ops::AddAssign};
 
 pub use self::{language_type::*, languages::Languages};
 
-use crate::{sort::Sort, stats::Report};
+use crate::{sort::Sort, stats::{CodeStats, Report}};
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ChildSummary {
+    pub files: usize,
+    pub stats: CodeStats,
+}
+
+impl AddAssign for ChildSummary {
+    fn add_assign(&mut self, rhs: Self) {
+        self.files += rhs.files;
+        self.stats += rhs.stats;
+    }
+}
 
 /// A struct representing statistics about a single Language.
 #[derive(Clone, Debug, Deserialize, Default, PartialEq, Serialize)]
@@ -24,6 +37,10 @@ pub struct Language {
     pub children: BTreeMap<LanguageType, Vec<Report>>,
     /// Whether this language had problems with file parsing
     pub inaccurate: bool,
+    #[serde(skip)]
+    pub(crate) file_count: usize,
+    #[serde(skip)]
+    pub(crate) child_summary: BTreeMap<LanguageType, ChildSummary>,
 }
 
 impl Language {
@@ -58,6 +75,60 @@ impl Language {
         self.reports.push(report);
     }
 
+    /// Accumulates per-file `CodeStats` directly without storing `Report` paths.
+    pub(crate) fn add_stats(&mut self, mut stats: CodeStats) {
+        self.blanks += stats.blanks;
+        self.code += stats.code;
+        self.comments += stats.comments;
+        self.file_count += 1;
+
+        for (lang, child_stats) in mem::take(&mut stats.blobs) {
+            let entry = self.child_summary.entry(lang).or_default();
+            entry.files += 1;
+            entry.stats += child_stats;
+        }
+    }
+
+    /// Returns the number of counted files for this language.
+    #[inline]
+    #[must_use]
+    pub fn file_count(&self) -> usize {
+        if !self.reports.is_empty() {
+            self.reports.len()
+        } else {
+            self.file_count
+        }
+    }
+
+    /// Returns whether this language contains embedded child language statistics.
+    #[inline]
+    #[must_use]
+    pub fn has_children(&self) -> bool {
+        !self.children.is_empty() || !self.child_summary.is_empty()
+    }
+
+    /// Returns summarised child language totals as `(language, file_count, stats)`.
+    #[must_use]
+    pub fn child_totals(&self) -> Vec<(LanguageType, usize, CodeStats)> {
+        if !self.children.is_empty() {
+            self.children
+                .iter()
+                .map(|(lang, reports)| {
+                    let mut total = CodeStats::new();
+                    for r in reports {
+                        total += r.stats.summarise();
+                    }
+                    (*lang, reports.len(), total)
+                })
+                .collect()
+        } else {
+            self.child_summary
+                .iter()
+                .map(|(lang, cs)| (*lang, cs.files, cs.stats.summarise()))
+                .collect()
+        }
+    }
+
     /// Marks this language as possibly not reflecting correct stats.
     #[inline]
     pub fn mark_inaccurate(&mut self) {
@@ -78,6 +149,13 @@ impl Language {
                 summary.code += stats.code;
                 summary.blanks += stats.blanks;
             }
+        }
+
+        for cs in self.child_summary.values() {
+            let stats = cs.stats.summarise();
+            summary.comments += stats.comments;
+            summary.code += stats.code;
+            summary.blanks += stats.blanks;
         }
 
         summary
@@ -101,6 +179,10 @@ impl Language {
     /// assert_eq!(10, language.lines());
     /// ```
     pub fn total(&mut self) {
+        if self.reports.is_empty() {
+            return;
+        }
+
         let mut blanks = 0;
         let mut code = 0;
         let mut comments = 0;
@@ -127,7 +209,11 @@ impl Language {
     /// ```
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.code == 0 && self.comments == 0 && self.blanks == 0 && self.children.is_empty()
+        self.code == 0
+            && self.comments == 0
+            && self.blanks == 0
+            && self.children.is_empty()
+            && self.child_summary.is_empty()
     }
 
     /// Sorts each of the `Report`s contained in the language based
@@ -169,9 +255,13 @@ impl AddAssign for Language {
         self.comments += rhs.comments;
         self.blanks += rhs.blanks;
         self.code += rhs.code;
+        self.file_count += rhs.file_count;
         self.reports.extend(mem::take(&mut rhs.reports));
         for (language, reports) in mem::take(&mut rhs.children) {
             self.children.entry(language).or_default().extend(reports);
+        }
+        for (language, cs) in mem::take(&mut rhs.child_summary) {
+            *self.child_summary.entry(language).or_default() += cs;
         }
         self.inaccurate |= rhs.inaccurate;
     }

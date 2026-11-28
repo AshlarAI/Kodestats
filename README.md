@@ -68,13 +68,17 @@ $ kodestats --top 5 -s code ~/Documents/Bricks
 
 ## Highlights
 
-- **Fast parallel scanning** — parses files directly inside walker threads with per-thread aggregation (~25% faster on large repositories).
-- **Language share (`%` column)** — displays each language's percentage of total code lines.
-- **Top N largest files (`--top <n>`)** — surfaces the largest files across all languages.
-- **CSV & Markdown exports (`-o csv`, `-o md`)** — built-in structured outputs ready for reports or LLM context.
-- **`.gitattributes` support** — automatically skips files marked `linguist-generated`, `linguist-vendored`, or `linguist-documentation`.
-- **Line count filters (`--min-lines`, `--max-lines`)** — filter files by size.
-- **Custom file extensions** — map custom extensions to any language in `tokei.toml` / `.tokeirc` or via `Config`.
+- **Fast parallel scanning**: parses files directly inside walker threads using per-thread reusable buffers, `memchr` scanning, and summary-only accumulation when per-file paths are not needed.
+- **Language share (`%` column)**: displays each language's percentage of total code lines.
+- **Directory grouping (`-d` / `--dirs [DEPTH]`)**: aggregates statistics by directory at any depth (default: `1`), with terminal, JSON, CSV, and Markdown output.
+- **Top N largest files (`--top [N]`)**: surfaces the largest files across all languages (default: `10`).
+- **Total-only output (`--total-only`)**: prints only the total code line count for scripts and CI checks.
+- **Git-aware filtering (`--tracked-only`, `--changed[=<REF>]`)**: restricts counting to tracked files, uncommitted working tree changes, or diffs against a revision, failing explicitly outside a Git repository.
+- **Presets (`--code-only`, `--no-tests`)**: quickly exclude documentation/data/config formats or common test directories and files.
+- **CSV & Markdown exports (`-o csv`, `-o md`)**: built-in structured outputs ready for reports or LLM context.
+- **`.gitattributes` support**: automatically skips files marked `linguist-generated`, `linguist-vendored`, or `linguist-documentation`.
+- **Line count filters (`--min-lines`, `--max-lines`)**: filter files by size.
+- **Custom file extensions**: map custom extensions to any language in `kodestats.toml` / `.kodestatsrc` or via `Config`.
 
 ## Installation
 
@@ -82,7 +86,7 @@ $ kodestats --top 5 -s code ~/Documents/Bricks
 
 ```toml
 [dependencies]
-kodestats = "0.1"
+kodestats = "0.2"
 ```
 
 ### As a CLI
@@ -110,8 +114,20 @@ if let Some(rust) = languages.get(&LanguageType::Rust) {
 # Count current directory
 kodestats
 
-# Show the 10 largest files
-kodestats --top 10
+# Show the 10 largest files (default when omitting N)
+kodestats --top
+
+# Group statistics by directory up to depth 2
+kodestats -d 2
+
+# Count only source code files, excluding tests
+kodestats --code-only --no-tests
+
+# Count only files changed relative to main
+kodestats --changed=main
+
+# Print only the total code line count
+kodestats --total-only
 
 # Only count files with at least 200 lines
 kodestats --min-lines 200

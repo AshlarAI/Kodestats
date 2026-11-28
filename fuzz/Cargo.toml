@@ -1,6 +1,6 @@
 
 [package]
-name = "tokei-fuzz"
+name = "kodestats-fuzz"
 version = "0.0.1"
 authors = ["Michael Macnair"]
 publish = false
@@ -13,8 +13,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 arbitrary = { version = "1.0.0", features = ["derive"] }
 
-[dependencies.tokei]
-path = ".."
+kodestats = { path = "..", features = ["fuzz"] }
 
 # Prevent this from interfering with workspaces
 [workspace]

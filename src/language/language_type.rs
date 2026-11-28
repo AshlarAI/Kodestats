@@ -5,6 +5,7 @@ use std::{
     io::{self, Read},
     path::{Path, PathBuf},
     str::FromStr,
+    sync::LazyLock,
 };
 
 use crate::{
@@ -16,7 +17,6 @@ use crate::{
 
 use encoding_rs_io::DecodeReaderBytesBuilder;
 use grep_searcher::{LineIter, LineStep};
-use once_cell::sync::Lazy;
 use rayon::prelude::*;
 use serde::Serialize;
 
@@ -37,33 +37,94 @@ impl LanguageType {
     /// Parses a given [`Path`] using the [`LanguageType`]. Returning [`Report`]
     /// on success and giving back ownership of [`PathBuf`] on error.
     pub fn parse(self, path: PathBuf, config: &Config) -> Result<Report, (io::Error, PathBuf)> {
-        let text = match std::fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(e) => return Err((e, path)),
-        };
+        let mut buf = Vec::new();
+        self.parse_with_buffer(path, config, &mut buf)
+    }
+
+    pub(crate) fn parse_with_buffer(
+        self,
+        path: PathBuf,
+        config: &Config,
+        buf: &mut Vec<u8>,
+    ) -> Result<Report, (io::Error, PathBuf)> {
+        match self.parse_stats_with_buffer(&path, config, buf) {
+            Ok(code_stats) => {
+                let mut stats = Report::new(path);
+                stats += code_stats;
+                Ok(stats)
+            }
+            Err(e) => Err((e, path)),
+        }
+    }
+
+    pub(crate) fn parse_stats_with_buffer(
+        self,
+        path: &Path,
+        config: &Config,
+        buf: &mut Vec<u8>,
+    ) -> Result<CodeStats, io::Error> {
+        const MAX_RETAINED_BUF: usize = 4 * 1024 * 1024;
+
+        buf.clear();
+        let mut file = File::open(path)?;
+        if let Ok(meta) = file.metadata() {
+            let len = meta.len() as usize;
+            if buf.capacity() < len {
+                buf.reserve(len);
+            }
+        }
+        file.read_to_end(buf)?;
 
         // Only files starting with a byte order mark need transcoding; any
         // other input is passed through unchanged by the decoder anyway, so
         // skip it (and its extra copy) in the common case.
-        let has_bom = text.starts_with(b"\xEF\xBB\xBF")
-            || text.starts_with(b"\xFF\xFE")
-            || text.starts_with(b"\xFE\xFF");
-        let text = if has_bom {
-            let mut s = Vec::with_capacity(text.len());
-            let mut reader = DecodeReaderBytesBuilder::new().build(text.as_slice());
-            if let Err(e) = reader.read_to_end(&mut s) {
-                return Err((e, path));
-            }
-            s
+        let has_bom = buf.starts_with(b"\xEF\xBB\xBF")
+            || buf.starts_with(b"\xFF\xFE")
+            || buf.starts_with(b"\xFE\xFF");
+        let stats = if has_bom {
+            let mut decoded = Vec::with_capacity(buf.len());
+            let mut reader = DecodeReaderBytesBuilder::new().build(buf.as_slice());
+            reader.read_to_end(&mut decoded)?;
+            self.parse_from_slice(&decoded, config)
         } else {
-            text
+            self.parse_from_slice(buf.as_slice(), config)
         };
 
-        let mut stats = Report::new(path);
-
-        stats += self.parse_from_slice(text, config);
+        if buf.capacity() > MAX_RETAINED_BUF {
+            buf.clear();
+            buf.shrink_to(MAX_RETAINED_BUF);
+        }
 
         Ok(stats)
+    }
+
+    /// Returns whether this language represents source/scripting code rather than
+    /// documentation, data, or configuration assets.
+    #[must_use]
+    pub fn is_code(self) -> bool {
+        !matches!(
+            self,
+            AsciiDoc
+                | Djot
+                | Edn
+                | Ini
+                | Json
+                | Markdown
+                | Mdx
+                | Org
+                | RON
+                | ReStructuredText
+                | Svg
+                | Tex
+                | Text
+                | Toml
+                | UnrealDeveloperMarkdown
+                | UnrealPlugin
+                | UnrealProject
+                | VisualStudioSolution
+                | Xml
+                | Yaml
+        )
     }
 
     /// Parses the text provided as the given [`LanguageType`].
@@ -92,12 +153,7 @@ impl LanguageType {
         if let Some(end) = syntax.shared.important_syntax.find(text).and_then(|m| {
             // Get the position of the last line before the important
             // syntax.
-            text[..=m.start()]
-                .iter()
-                .rev()
-                .position(|&c| c == b'\n')
-                .filter(|&p| p != 0)
-                .map(|p| m.start() - p)
+            memchr::memrchr(b'\n', &text[..=m.start()]).filter(|&pos| pos < m.start())
         }) {
             let (skippable_text, rest) = text.split_at(end + 1);
             let is_fortran = syntax.shared.is_fortran;
@@ -287,8 +343,8 @@ impl LanguageType {
     /// This is the first thing in the file (although there may be comments before).
     fn find_lf_target_language(&self, bytes: &[u8]) -> Option<LanguageType> {
         use regex::bytes::Regex;
-        static LF_TARGET_REGEX: Lazy<Regex> =
-            Lazy::new(|| Regex::new(r#"(?m)\btarget\s+(\w+)\s*($|;|\{)"#).unwrap());
+        static LF_TARGET_REGEX: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r#"(?m)\btarget\s+(\w+)\s*($|;|\{)"#).unwrap());
         LF_TARGET_REGEX.captures(bytes).and_then(|captures| {
             let name = captures.get(1).unwrap().as_bytes();
             if name == b"CCpp" {

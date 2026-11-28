@@ -1,6 +1,6 @@
-## Fuzzing Tokei
+## Fuzzing kodestats
 
-Tokei can be fuzzed using libFuzzer, via [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz/).
+kodestats can be fuzzed using libFuzzer, via [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz/).
 
 First install cargo-fuzz: `cargo install cargo-fuzz`.
 

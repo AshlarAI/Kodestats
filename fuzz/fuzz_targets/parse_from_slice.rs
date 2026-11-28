@@ -1,7 +1,7 @@
 use arbitrary::Arbitrary;
 use std::str;
 
-use tokei::{Config, LanguageType};
+use kodestats::{Config, LanguageType};
 
 #[derive(Arbitrary, Debug)]
 pub struct FuzzInput<'a> {
@@ -15,17 +15,7 @@ pub struct FuzzInput<'a> {
 pub fn parse_from_slice(input: FuzzInput, check_total: bool) {
     let config = &Config {
         treat_doc_strings_as_comments: Some(input.treat_doc_strings_as_comments),
-
-        // these options don't impact the behaviour of parse_from_slice:
-        columns: None,
-        hidden: None,
-        no_ignore: None,
-        no_ignore_parent: None,
-        no_ignore_dot: None,
-        no_ignore_vcs: None,
-        sort: None,
-        types: None,
-        for_each_fn: None,
+        ..Config::default()
     };
 
     // check that parsing doesn't panic
